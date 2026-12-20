@@ -1,11 +1,12 @@
 import { useMemo, useRef, type ComponentRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Grid, Html, Line, OrbitControls, RoundedBox } from '@react-three/drei';
+import { Grid, Line, OrbitControls, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
-import { useSim, currentScenario, currentStep } from '../store';
+import { useSim, currentHop, currentScenario, currentStep } from '../store';
 import { arcPoint, easeInOut, nodeMap, unknownNodeIds } from '../engine';
+import CanvasLabel from './CanvasLabel';
 import { SCENARIOS } from '../data';
-import { THEME } from '../theme';
+import { currentTheme, THEME } from '../theme';
 import { getNodeIconTexture, resolveRelayIcon, type NodeIconId } from './nodeTextures';
 import type { Scenario, SimEdge, SimNode, Vec3 } from '../types';
 
@@ -14,7 +15,6 @@ type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
 const packetWorld = { current: new THREE.Vector3(), valid: false };
 
 const INK = THEME.scene.outline;
-const EDGE_IDLE = THEME.scene.edgeIdle;
 
 function edgeCurve(a: Vec3, b: Vec3) {
   const dist = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -101,7 +101,7 @@ function NodeLabel({
   const sub = unknown ? 'hidden' : offline ? 'offline' : node.sub;
   const zOffset = node.kind === 'client' ? 1.58 : node.kind === 'tunnelrouter' ? 1.15 : 1.32;
   return (
-    <Html
+    <CanvasLabel
       position={[0, 0.06, zOffset]}
       center
       distanceFactor={20}
@@ -115,7 +115,7 @@ function NodeLabel({
         </span>
         {(showSub || offline || selected) && <span className="nl-sub">{sub}</span>}
       </div>
-    </Html>
+    </CanvasLabel>
   );
 }
 
@@ -542,9 +542,12 @@ function EdgeLine({
   opacity: number;
 }) {
   const reduced = useSim((s) => s.reducedMotion);
+  const theme = useSim(currentTheme);
   const pulseRef = useRef<THREE.Mesh>(null);
-  const { points, curve, arrowPos, quat } = useMemo(() => edgeCurve(a, b), [a, b]);
-  const color = current ? accent : active ? THEME.scene.edgeInk : EDGE_IDLE;
+  const { points, curve, arrowPos, quat } = useMemo(() => edgeCurve(
+    [a[0], a[1] + 0.36, a[2]], [b[0], b[1] + 0.36, b[2]],
+  ), [a, b]);
+  const color = current ? accent : active ? theme.scene.edgeInk : theme.scene.edgeIdle;
 
   useFrame(({ clock }) => {
     const sim = useSim.getState();
@@ -552,10 +555,10 @@ function EdgeLine({
       if (pulseRef.current) pulseRef.current.visible = false;
       return;
     }
-    pulseRef.current.visible = sim.playing || sim.mode === 'sandbox';
-    const t = (clock.elapsedTime * 0.25) % 1;
-    const p = curve.getPoint(t);
-    pulseRef.current.position.copy(p);
+    pulseRef.current.visible = sim.mode === 'sandbox' ? current : sim.playing;
+    if (!pulseRef.current.visible) return;
+    const t = sim.mode === 'sandbox' ? sim.sandbox.packet.position % 1 : (clock.elapsedTime * 0.25) % 1;
+    curve.getPoint(t, pulseRef.current.position);
   });
 
   if (opacity <= 0.04) return null;
@@ -618,19 +621,20 @@ function TunnelTube({
   );
 }
 
-function packetDotColor(kind: PacketVisualPropsKind): string {
+function usePacketDotColor(kind: PacketVisualPropsKind): string {
+  const theme = useSim(currentTheme);
   switch (kind) {
     case 'response':
     case 'return':
-      return THEME.scene.packetResponse;
+      return theme.scene.packetResponse;
     case 'block':
-      return THEME.scene.packetBlock;
+      return theme.scene.packetBlock;
     case 'lookup':
-      return THEME.scene.packetLookup;
+      return theme.scene.packetLookup;
     case 'extend':
-      return THEME.scene.packetExtend;
+      return theme.scene.packetExtend;
     default:
-      return THEME.scene.packetRequest;
+      return theme.scene.packetRequest;
   }
 }
 
@@ -639,13 +643,15 @@ function PacketVisual({
   layers,
   kind,
   label,
+  labelRef,
 }: {
+  labelRef: RefObject<HTMLDivElement | null>;
   protocol: string;
   layers: number;
   kind: PacketVisualPropsKind;
   label?: string;
 }) {
-  const dotColor = packetDotColor(kind);
+  const dotColor = usePacketDotColor(kind);
   const layerTint = protocol === 'tor' ? THEME.pastel.tor : protocol === 'i2p' ? THEME.pastel.i2p : THEME.pastel.freenet;
   const n = Math.max(0, Math.min(3, layers));
 
@@ -673,20 +679,28 @@ function PacketVisual({
 
       {/* Label pill floating cleanly ABOVE the packet — never collides with node labels below */}
       {label && (
-        <Html position={[0, 0.85, 0]} center distanceFactor={18} zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="node-label">
+        <CanvasLabel position={[0, 0.85, 0]} center distanceFactor={18} zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
+          <div ref={labelRef} className="node-label">
             <span className="nl-packet">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dotColor }} />
               {label}
             </span>
           </div>
-        </Html>
+        </CanvasLabel>
       )}
     </group>
   );
 }
 
+function useSceneNodes(scenario: Scenario) {
+  const overrides = useSim((s) => s.mode === 'sandbox' ? s.sandbox.posOverrides : undefined);
+  return useMemo(() => nodeMap(scenario, overrides), [scenario, overrides]);
+}
+
 function GuidedPacket({ scenario }: { scenario: Scenario }) {
+  const nodes = useSceneNodes(scenario);
+  const labelRef = useRef<HTMLDivElement>(null);
+  const segment = useSim((s) => Math.floor(s.sandbox.packet.position));
   const groupRef = useRef<THREE.Group>(null);
   const reduced = useSim((s) => s.reducedMotion);
 
@@ -695,9 +709,8 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
     const flatStep = sim.flat[sim.stepIndex];
     if (!flatStep || !groupRef.current) return;
     const step = flatStep.step;
-    const overrides = sim.mode === 'sandbox' ? sim.sandbox.posOverrides : undefined;
-    const nodes = nodeMap(scenario, overrides);
     let pos: Vec3 | null = null;
+    let scale = 1;
 
     if (sim.mode === 'sandbox') {
       const pkt = sim.sandbox.packet;
@@ -710,10 +723,26 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
       if (!a || !b) { groupRef.current.visible = false; return; }
       pos = arcPoint(a, b, frac, 0.55);
     } else if (step.move) {
-      const a = nodes.get(step.move.from)?.pos;
-      const b = nodes.get(step.move.to)?.pos;
+      const path = step.move.path;
+      const seg = currentHop(sim);
+      const fraction = sim.progress * (path.length - 1) - seg;
+      const a = nodes.get(path[seg])?.pos;
+      const b = nodes.get(path[seg + 1])?.pos;
       if (!a || !b) { groupRef.current.visible = false; packetWorld.valid = false; return; }
-      pos = arcPoint(a, b, easeInOut(sim.progress), 0.65);
+      const t = easeInOut(fraction);
+      pos = arcPoint(a, b, t, 0.65);
+
+      // Meet a locally held packet at its resting height on arrival and departure.
+      const previous = sim.flat[sim.stepIndex - 1]?.step;
+      const next = sim.flat[sim.stepIndex + 1]?.step;
+      if (seg === 0 && previous?.restAt === path[0]) pos[1] += 0.73 * (1 - t);
+      if (seg === path.length - 2 && next?.restAt === path.at(-1)) pos[1] += 0.73 * t;
+
+      // Finish delivery before an independent packet appears at another sender.
+      const nextSender = next?.move?.path[0] ?? next?.restAt;
+      if (!reduced && nextSender && nextSender !== path.at(-1)) {
+        scale = Math.min(1, (1 - sim.progress) * (step.duration ?? 2.5) / 0.25);
+      }
     } else if (step.restAt) {
       const n = nodes.get(step.restAt);
       if (!n) { groupRef.current.visible = false; packetWorld.valid = false; return; }
@@ -723,6 +752,8 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
 
     if (!pos) { groupRef.current.visible = false; packetWorld.valid = false; return; }
     groupRef.current.visible = true;
+    groupRef.current.scale.setScalar(scale);
+    if (labelRef.current) labelRef.current.style.opacity = String(scale);
     groupRef.current.position.set(pos[0], pos[1], pos[2]);
     packetWorld.current.set(pos[0], pos[1], pos[2]);
     packetWorld.valid = true;
@@ -739,7 +770,7 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
   let label = step.packetLabel;
   if (mode === 'sandbox') {
     if (!sbActive) return <group ref={groupRef} />;
-    const seg = Math.min(scenario.primaryPath.length - 2, Math.floor(useSim.getState().sandbox.packet.position));
+    const seg = Math.min(scenario.primaryPath.length - 2, segment);
     layers = scenario.id === 'tor' ? Math.max(0, scenario.primaryPath.length - 2 - seg) : 1;
     kind = scenario.id === 'freenet' ? 'block' : 'message';
     label = scenario.id === 'tor' ? 'Tor cell' : scenario.id === 'i2p' ? 'Garlic bundle' : 'Data block';
@@ -748,7 +779,7 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
   }
   return (
     <group ref={groupRef}>
-      <PacketVisual protocol={protocol} layers={layers} kind={kind} label={label} />
+      <PacketVisual labelRef={labelRef} protocol={protocol} layers={layers} kind={kind} label={label} />
     </group>
   );
 }
@@ -868,20 +899,26 @@ function CameraRig({ controlsRef }: { controlsRef: RefObject<OrbitControlsHandle
   return null;
 }
 
+function useSceneAccent(scenario: Scenario) {
+  return useSim((s) => s.darkMode ? currentTheme(s).protocol[scenario.id] : scenario.accent);
+}
+
 function NodeField({ scenario }: { scenario: Scenario }) {
+  const accent = useSceneAccent(scenario);
   const mode = useSim((s) => s.mode);
   const difficulty = useSim((s) => s.difficulty);
   const hideInactive = useSim((s) => s.hideInactive);
   const selected = useSim((s) => s.selectedNode);
   const viewFrom = useSim((s) => s.viewFromNode);
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
-  const sandbox = useSim((s) => s.sandbox);
+  const removed = useSim((s) => s.sandbox.removed);
+  const offlineIds = useSim((s) => s.sandbox.offline);
+  const extra = useSim((s) => s.sandbox.extraNodes);
+  const overrides = useSim((s) => s.sandbox.posOverrides);
   const protocol = useSim((s) => s.protocol);
-
-  const overrides = mode === 'sandbox' ? sandbox.posOverrides : undefined;
-  const nodes = nodeMap(scenario, overrides);
-  const extra = mode === 'sandbox' ? sandbox.extraNodes : [];
-  const allNodes = [...scenario.nodes.map((n) => nodes.get(n.id)!), ...extra];
+  const allNodes = mode === 'sandbox'
+    ? [...nodeMap(scenario, overrides, extra).values()]
+    : scenario.nodes;
 
   const activeEndpointIds = useMemo(() => {
     const set = new Set<string>();
@@ -891,7 +928,7 @@ function NodeField({ scenario }: { scenario: Scenario }) {
       if (e) { set.add(e.from); set.add(e.to); }
     }
     (step.highlight ?? []).forEach((id) => set.add(id));
-    if (step.move) { set.add(step.move.from); set.add(step.move.to); }
+    step.move?.path.forEach((id) => set.add(id));
     if (step.restAt) set.add(step.restAt);
     if (selected) set.add(selected);
     return set;
@@ -907,23 +944,22 @@ function NodeField({ scenario }: { scenario: Scenario }) {
   return (
     <group>
       {allNodes.map((node) => {
-        const isExtra = node.id.startsWith('extra-');
         let visible = true;
         let dimmed = false;
         if (mode === 'sandbox') {
-          visible = !sandbox.removed.includes(node.id);
+          visible = !removed.includes(node.id);
         } else if (step) {
           visible = !step.showNodes || step.showNodes.includes(node.id);
           dimmed = Boolean(step.dimNodes?.includes(node.id));
         }
         // Declutter: hide unused background scenery nodes unless in Advanced mode or Sandbox
-        if (mode === 'guided' && difficulty !== 'advanced' && node.background && !isExtra) {
+        if (mode === 'guided' && difficulty !== 'advanced' && node.background && !step?.move?.path.includes(node.id)) {
           visible = false;
         }
 
         const unknown = unknownSet.has(node.id) && node.id !== viewFrom;
         const offline =
-          (mode === 'sandbox' && sandbox.offline.includes(node.id)) ||
+          (mode === 'sandbox' && offlineIds.includes(node.id)) ||
           Boolean(step?.failedNodes?.includes(node.id) && mode === 'guided');
 
         let opacity = 1;
@@ -934,14 +970,14 @@ function NodeField({ scenario }: { scenario: Scenario }) {
 
         const highlighted = Boolean(
           (mode === 'guided' && step?.highlight?.includes(node.id)) ||
-          (mode === 'sandbox' && scenario.primaryPath.includes(node.id) && !sandbox.offline.includes(node.id)),
+          (mode === 'sandbox' && scenario.primaryPath.includes(node.id) && !offlineIds.includes(node.id)),
         );
 
         return (
           <NodeMesh
             key={`${protocol}-${node.id}`}
             node={node}
-            accent={scenario.accent}
+            accent={accent}
             state={{ opacity, dimmed: dimmed || opacity < 0.6, unknown, offline, highlighted }}
             selected={selected === node.id}
             stored={storedSet.has(node.id) && mode === 'guided'}
@@ -953,15 +989,17 @@ function NodeField({ scenario }: { scenario: Scenario }) {
 }
 
 function EdgeField({ scenario }: { scenario: Scenario }) {
+  const accent = useSceneAccent(scenario);
   const mode = useSim((s) => s.mode);
   const difficulty = useSim((s) => s.difficulty);
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
-  const sandbox = useSim((s) => s.sandbox);
+  const removed = useSim((s) => s.sandbox.removed);
+  const hop = useSim(currentHop);
+  const path = mode === 'sandbox' ? scenario.primaryPath : step?.move?.path;
   const viewFrom = useSim((s) => s.viewFromNode);
   const hideInactive = useSim((s) => s.hideInactive);
 
-  const overrides = mode === 'sandbox' ? sandbox.posOverrides : undefined;
-  const nodes = nodeMap(scenario, overrides);
+  const nodes = useSceneNodes(scenario);
 
   const unknownSet = useMemo(() => {
     if (!viewFrom || !step || mode !== 'guided') return new Set<string>();
@@ -970,8 +1008,8 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
 
   const hiddenBg = useMemo(() => {
     if (mode !== 'guided' || difficulty === 'advanced') return new Set<string>();
-    return new Set(scenario.nodes.filter((n) => n.background).map((n) => n.id));
-  }, [mode, difficulty, scenario.nodes]);
+    return new Set(scenario.nodes.filter((n) => n.background && !path?.includes(n.id)).map((n) => n.id));
+  }, [mode, difficulty, scenario.nodes, path]);
 
   return (
     <group>
@@ -980,16 +1018,16 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
         const aNode = nodes.get(edge.from);
         const bNode = nodes.get(edge.to);
         if (!aNode || !bNode) return null;
-        const aVisible = mode === 'sandbox' ? !sandbox.removed.includes(edge.from) : !step?.showNodes || step.showNodes.includes(edge.from);
-        const bVisible = mode === 'sandbox' ? !sandbox.removed.includes(edge.to) : !step?.showNodes || step.showNodes.includes(edge.to);
+        const aVisible = mode === 'sandbox' ? !removed.includes(edge.from) : !step?.showNodes || step.showNodes.includes(edge.from);
+        const bVisible = mode === 'sandbox' ? !removed.includes(edge.to) : !step?.showNodes || step.showNodes.includes(edge.to);
         if (!aVisible || !bVisible) return null;
 
-        const active = mode === 'sandbox'
-          ? scenario.primaryPath.includes(edge.from) && scenario.primaryPath.includes(edge.to)
-          : Boolean(step?.activeEdges?.includes(edge.id));
-        const current = mode === 'guided' && Boolean(step?.move &&
-          ((step.move.from === edge.from && step.move.to === edge.to) ||
-            (step.move.from === edge.to && step.move.to === edge.from)));
+        const start = path?.indexOf(edge.from) ?? -1;
+        const end = path?.indexOf(edge.to) ?? -1;
+        const onPath = start >= 0 && end >= 0 && Math.abs(start - end) === 1;
+        const active = onPath || (mode === 'guided' && Boolean(step?.activeEdges?.includes(edge.id)));
+        const current = onPath && Math.min(start, end) === hop;
+        const reverse = onPath && start > end;
 
         // Declutter: hide unrelated dashed info edges unless active in this step
         if (mode === 'guided' && edge.kind === 'info' && !active) return null;
@@ -998,17 +1036,15 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
         if (unknownSet.has(edge.from) || unknownSet.has(edge.to)) opacity = 0.14;
         else if (hideInactive && mode === 'guided' && !active) opacity = 0.15;
 
-        const a: Vec3 = [aNode.pos[0], aNode.pos[1] + 0.36, aNode.pos[2]];
-        const b: Vec3 = [bNode.pos[0], bNode.pos[1] + 0.36, bNode.pos[2]];
         return (
           <EdgeLine
             key={edge.id}
             edge={edge}
-            a={a}
-            b={b}
+            a={reverse ? bNode.pos : aNode.pos}
+            b={reverse ? aNode.pos : bNode.pos}
             active={active}
             current={current}
-            accent={scenario.accent}
+            accent={accent}
             opacity={opacity}
           />
         );
@@ -1018,19 +1054,20 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
 }
 
 function TunnelField({ scenario }: { scenario: Scenario }) {
+  const theme = useSim(currentTheme);
   const mode = useSim((s) => s.mode);
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
-  const sandbox = useSim((s) => s.sandbox);
+  const nodes = useSceneNodes(scenario);
+  const removed = useSim((s) => s.sandbox.removed);
   if (!scenario.tunnels) return null;
-  const nodes = nodeMap(scenario, mode === 'sandbox' ? sandbox.posOverrides : undefined);
   return (
     <group>
       {scenario.tunnels.map((t) => (
         <TunnelTube
           key={t.id}
           path={t.path}
-          color={t.color}
-          active={mode === 'sandbox' ? true : Boolean(step?.tunnelHighlight?.includes(t.id))}
+          color={t.color === THEME.semantic.ok ? theme.semantic.ok : theme.protocol[scenario.id]}
+          active={mode === 'sandbox' ? !t.path.some((id) => removed.includes(id)) : Boolean(step?.tunnelHighlight?.includes(t.id))}
           nodes={nodes}
         />
       ))}
@@ -1055,6 +1092,7 @@ function CompareLane({
   label: string;
   kind: 'direct' | 'tor' | 'i2p' | 'freenet';
 }) {
+  const theme = useSim(currentTheme);
   const packetRef = useRef<THREE.Group>(null);
   const curve = useMemo(() => {
     const pts = positions.map((p) => new THREE.Vector3(p[0] + offset[0], p[1] + offset[1] + 0.38, p[2] + offset[2]));
@@ -1072,14 +1110,14 @@ function CompareLane({
 
   return (
     <group>
-      <Html position={[offset[0], offset[1] + 0.08, offset[2] + 1.95]} center distanceFactor={22} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+      <CanvasLabel position={[offset[0], offset[1] + 0.08, offset[2] + 1.95]} center distanceFactor={22} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
         <div className="node-label">
           <span className="nl-name">
             <span className="h-2 w-2 rounded-full" style={{ background: accent }} />
             {label}
           </span>
         </div>
-      </Html>
+      </CanvasLabel>
       {positions.map((p, i) => {
         const icon: NodeIconId =
           kind === 'tor'
@@ -1107,7 +1145,7 @@ function CompareLane({
         const a: Vec3 = [p[0] + offset[0], p[1] + offset[1] + 0.3, p[2] + offset[2]];
         const b: Vec3 = [q[0] + offset[0], q[1] + offset[1] + 0.3, q[2] + offset[2]];
         const { points } = edgeCurve(a, b);
-        return <Line key={i} points={points} color={THEME.scene.edgeInk} lineWidth={1.5} transparent opacity={0.85} />;
+        return <Line key={i} points={points} color={theme.scene.edgeInk} lineWidth={1.5} transparent opacity={0.85} />;
       })}
       <group ref={packetRef}>
         <RoundedBox args={[0.32, 0.26, 0.28]} radius={0.06} smoothness={2}>
@@ -1122,12 +1160,13 @@ function CompareLane({
 }
 
 function CompareScene() {
+  const theme = useSim(currentTheme);
   return (
     <group>
       <CompareLane
         label="Direct internet"
         kind="direct"
-        accent={THEME.protocol.direct}
+        accent={theme.protocol.direct}
         fill={THEME.pastel.direct}
         offset={[-6.4, 0, -2.9]}
         positions={[[-1.9, 0, 0], [0, 0, 0.45], [1.9, 0, 0]]}
@@ -1135,7 +1174,7 @@ function CompareScene() {
       <CompareLane
         label="Tor — 3-relay circuit"
         kind="tor"
-        accent={THEME.protocol.tor}
+        accent={theme.protocol.tor}
         fill={THEME.pastel.tor}
         offset={[6.4, 0, -2.9]}
         positions={[[-3.0, 0, 0], [-1.5, 0, 0.45], [0, 0, -0.3], [1.5, 0, 0.45], [3.0, 0, 0]]}
@@ -1143,7 +1182,7 @@ function CompareScene() {
       <CompareLane
         label="I2P — tunnels"
         kind="i2p"
-        accent={THEME.protocol.i2p}
+        accent={theme.protocol.i2p}
         fill={THEME.pastel.i2p}
         offset={[-6.4, 0, 2.9]}
         positions={[[-2.8, 0, 0], [-0.95, 0, 0.5], [0.95, 0, 0.5], [2.8, 0, 0]]}
@@ -1151,7 +1190,7 @@ function CompareScene() {
       <CompareLane
         label="Freenet — cached blocks"
         kind="freenet"
-        accent={THEME.protocol.freenet}
+        accent={theme.protocol.freenet}
         fill={THEME.pastel.freenet}
         offset={[6.4, 0, 2.9]}
         positions={[[-3.0, 0, 0], [-1.5, 0, 0.45], [0, 0, -0.15], [1.5, 0, 0.45], [3.0, 0, 0]]}
@@ -1163,6 +1202,7 @@ function CompareScene() {
 /* ---------------------------------- Root canvas ---------------------------------- */
 
 export default function SceneCanvas() {
+  const theme = useSim(currentTheme);
   const quality = useSim((s) => s.quality);
   const mode = useSim((s) => s.mode);
   const viewMode = useSim((s) => s.viewMode);
@@ -1184,11 +1224,11 @@ export default function SceneCanvas() {
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       onPointerMissed={(e) => { if (e.type === 'click') selectNode(null); }}
     >
-      <color attach="background" args={[THEME.scene.stage]} />
+      <color attach="background" args={[theme.scene.stage]} />
       <hemisphereLight args={[THEME.scene.hemiSky, THEME.scene.hemiGround, 1.15]} />
       <directionalLight position={[10, 18, 9]} intensity={1.1} color={THEME.scene.keyLight} castShadow={quality === 'high'} shadow-mapSize={[1024, 1024]} />
       <directionalLight position={[-10, 9, -8]} intensity={0.4} color={THEME.scene.rimLight} />
-      <fog attach="fog" args={[THEME.scene.fog, 48, 120]} />
+      <fog attach="fog" args={[theme.scene.fog, 48, 120]} />
 
       {/* Subtle rotated isometric drafting grid matching system-design diagrams */}
       <group rotation={[0, Math.PI / 4, 0]}>
@@ -1197,10 +1237,10 @@ export default function SceneCanvas() {
           args={[48, 48]}
           cellSize={1.5}
           cellThickness={0.7}
-          cellColor={THEME.scene.gridCell}
+          cellColor={theme.scene.gridCell}
           sectionSize={6}
           sectionThickness={0.9}
-          sectionColor={THEME.scene.gridSection}
+          sectionColor={theme.scene.gridSection}
           fadeDistance={36}
           fadeStrength={1.5}
           infiniteGrid
@@ -1212,7 +1252,7 @@ export default function SceneCanvas() {
       ) : (
         <group>
           {/* Ensures the first real node label portal mounts cleanly under React 19 + drei Html */}
-          <Html position={[0, -100, 0]} style={{ display: 'none' }} aria-hidden="true" />
+          <CanvasLabel position={[0, -100, 0]} style={{ display: 'none' }} aria-hidden="true" />
           <NodeField scenario={scenario} />
           <EdgeField scenario={scenario} />
           <TunnelField scenario={scenario} />

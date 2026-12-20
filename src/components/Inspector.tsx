@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
+  Activity, ArrowRight, CornerUpLeft, History, Mail,
   AlertTriangle, Check, ChevronDown, Crosshair, Eye, EyeOff, Layers, Lock, Plus, Power, RotateCcw,
   Send, Trash2, X, FlaskConical,
 } from 'lucide-react';
-import { useSim, type RightTab } from '../store';
+import { useShallow } from 'zustand/react/shallow';
+import { currentHop, useSim, type RightTab } from '../store';
 import { knowledgeFor, nodeMap } from '../engine';
 import { COMPARE_ROWS, PROTOCOL_ORDER, REFS, SCENARIOS } from '../data';
-import { protocolPastel, THEME } from '../theme';
+import { currentTheme } from '../theme';
 import { cx } from '../utils';
 import type { Scenario, SimNode } from '../types';
 
@@ -28,6 +30,7 @@ function neighboursOf(scenario: Scenario, nodeId: string): string[] {
 
 function ExplanationTab() {
   const protocol = useSim((s) => s.protocol);
+  const theme = useSim(currentTheme);
   const scenario = SCENARIOS[protocol];
   const cur = useSim((s) => s.flat[s.stepIndex]);
   const step = cur?.step;
@@ -52,10 +55,10 @@ function ExplanationTab() {
   return (
     <div className="space-y-4">
       <div>
-        <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: scenario.accent }}>{chapterTitle}</div>
+        <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: theme.protocol[protocol] }}>{chapterTitle}</div>
         <h2 className="mt-0.5 text-[17px] font-semibold leading-snug text-ink">{step.title}</h2>
         <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1 font-mono text-[11px] text-ink2">
-          <span className="pulse-dot h-1.5 w-1.5 rounded-full" style={{ background: scenario.accent }} />
+          <span className="pulse-dot h-1.5 w-1.5 rounded-full" style={{ background: theme.protocol[protocol] }} />
           {step.op}
         </div>
       </div>
@@ -78,7 +81,7 @@ function ExplanationTab() {
 
       {step.prediction && predictionAnswer !== undefined && predictionAnswer >= 0 && (
         <div className={cx('rounded-lg border p-3', predictionAnswer === step.prediction.correct ? 'border-ok/40 bg-ok/10' : 'border-warn/40 bg-warn/10')}>
-          <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: predictionAnswer === step.prediction.correct ? THEME.semantic.ok : THEME.semantic.warn }}>
+          <div className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: predictionAnswer === step.prediction.correct ? theme.semantic.ok : theme.semantic.warn }}>
             {predictionAnswer === step.prediction.correct ? <Check size={14} /> : <AlertTriangle size={14} />}
             {predictionAnswer === step.prediction.correct ? 'Correct' : `Not quite — answer: ${step.prediction.options[step.prediction.correct]}`}
           </div>
@@ -112,7 +115,7 @@ function ExplanationTab() {
               return (
                 <li key={name} className={cx('flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-[12px]', removed ? 'border-line/60 text-ink3' : 'border-line text-ink2')}>
                   <span className={cx('flex items-center gap-1.5', removed && 'line-through opacity-70')}>
-                    <Layers size={12} style={{ color: removed ? THEME.ink3 : scenario.accent }} /> {name}
+                    <Layers size={12} style={{ color: removed ? theme.ink3 : theme.protocol[protocol] }} /> {name}
                   </span>
                   <span className="font-mono text-[10px]">{removed ? 'removed' : 'intact'}</span>
                 </li>
@@ -133,7 +136,7 @@ function ExplanationTab() {
           onClick={() => setXrayOpen(true)}
           className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-panel px-2 py-2 text-[11.5px] font-medium text-ink transition-colors hover:bg-panel2"
         >
-          <Layers size={14} style={{ color: scenario.accent }} /> Encryption X-Ray
+          <Layers size={14} style={{ color: theme.protocol[protocol] }} /> Encryption X-Ray
         </button>
         <button
           onClick={() => setFollow(!follow)}
@@ -144,9 +147,9 @@ function ExplanationTab() {
         </button>
       </div>
 
-      <div className="rounded-lg border p-3" style={{ borderColor: viewFrom ? THEME.line2 : THEME.line, background: viewFrom ? protocolPastel(protocol) : THEME.panel }}>
+      <div className="rounded-lg border p-3" style={{ borderColor: viewFrom ? theme.line2 : theme.line, background: viewFrom ? theme.pastel[protocol] : theme.panel }}>
         <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
-          {viewFrom ? <EyeOff size={14} style={{ color: scenario.accent }} /> : <Eye size={14} style={{ color: scenario.accent }} />}
+          {viewFrom ? <EyeOff size={14} style={{ color: theme.protocol[protocol] }} /> : <Eye size={14} style={{ color: theme.protocol[protocol] }} />}
           What can this node see?
         </div>
         <p className="mt-1 text-[12px] leading-snug text-ink2">
@@ -160,7 +163,7 @@ function ExplanationTab() {
           disabled={!selectedNode && !viewFrom}
           onClick={() => setViewFrom(viewFrom ? null : selectedNode)}
           className="ink-pill mt-2 w-full rounded-lg px-3 py-2 text-[12.5px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-          style={{ background: protocolPastel(protocol) }}
+          style={{ background: theme.pastel[protocol] }}
         >
           {viewFrom ? 'Back to global view' : selectedNode ? `View from ${labelOf(scenario, selectedNode)}` : 'Select a node first'}
         </button>
@@ -184,6 +187,7 @@ function ExplanationTab() {
 
 function InspectorTab() {
   const protocol = useSim((s) => s.protocol);
+  const theme = useSim(currentTheme);
   const scenario = SCENARIOS[protocol];
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
   const selected = useSim((s) => s.selectedNode);
@@ -192,24 +196,23 @@ function InspectorTab() {
   const setViewFrom = useSim((s) => s.setViewFromNode);
   const https = useSim((s) => s.https);
 
-  const node: SimNode | undefined =
-    scenario.nodes.find((n) => n.id === selected) ??
-    useSim.getState().sandbox.extraNodes.find((n) => n.id === selected);
+  const hop = useSim(currentHop);
+  const node: SimNode | undefined = scenario.nodes.find((n) => n.id === selected);
 
   const viewNodeId = viewFrom ?? selected;
-  const view = viewNodeId && step ? knowledgeFor(scenario, step, viewNodeId) : null;
+  const view = viewNodeId && step ? knowledgeFor(scenario, step, viewNodeId, hop) : null;
 
   return (
     <div className="space-y-4">
       {viewFrom && view && (
-        <div className="rounded-lg border border-ink p-3" style={{ background: protocolPastel(protocol) }}>
+        <div className="rounded-lg border border-ink p-3" style={{ background: theme.pastel[protocol] }}>
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-semibold text-ink">Node’s-eye view</span>
             <button onClick={() => setViewFrom(null)} className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink2 hover:bg-panel2 hover:text-ink">
               <X size={12} /> Global view
             </button>
           </div>
-          <div className="mt-1 text-[13px] font-medium" style={{ color: scenario.accent }}>{labelOf(scenario, viewFrom)}</div>
+          <div className="mt-1 text-[13px] font-medium" style={{ color: theme.protocol[protocol] }}>{labelOf(scenario, viewFrom)}</div>
           <div className="mt-2.5 space-y-2.5 text-[12px] leading-snug">
             <div>
               <div className="mb-0.5 font-medium text-ok">Knows</div>
@@ -240,7 +243,7 @@ function InspectorTab() {
               <div className="text-[15px] font-semibold text-ink">{node.label}</div>
               <div className="font-mono text-[11px] text-ink3">{node.sub} · {node.kind}</div>
             </div>
-            <span className="rounded-full border border-ink px-2 py-0.5 text-[10px] font-semibold text-ink" style={{ background: protocolPastel(protocol) }}>{scenario.name}</span>
+            <span className="rounded-full border border-ink px-2 py-0.5 text-[10px] font-semibold text-ink" style={{ background: theme.pastel[protocol] }}>{scenario.name}</span>
           </div>
           <p className="mt-2 text-[12.5px] leading-relaxed text-ink2">{node.detail}</p>
           <div className="mt-2.5">
@@ -275,10 +278,10 @@ function InspectorTab() {
             <div className="flex justify-between gap-2"><dt className="text-ink3">Carrying</dt><dd className="text-right font-medium text-ink">{step.packetLabel ?? '—'}</dd></div>
             {step.move && (
               <>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">From</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.from)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">To</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.to)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">Previous hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.from)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">Next hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.to)}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">From</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path[0])}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">To</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path.at(-1))}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">Previous hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path[hop])}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">Next hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path[hop + 1])}</dd></div>
               </>
             )}
             {step.restAt && <div className="flex justify-between gap-2"><dt className="text-ink3">Held by</dt><dd className="text-right text-ink2">{labelOf(scenario, step.restAt)}</dd></div>}
@@ -297,38 +300,80 @@ function InspectorTab() {
 
 /* --------------------------------- Log tab --------------------------------- */
 
+function eventText(log: string) {
+  return log.replace(/^[├└]──\s*/, '');
+}
+
 function LogTab() {
   const flat = useSim((s) => s.flat);
   const stepIndex = useSim((s) => s.stepIndex);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [stepIndex]);
-
-  const lines = flat.slice(0, stepIndex + 1);
+  const seekTo = useSim((s) => s.seekTo);
+  const scenario = SCENARIOS[useSim((s) => s.protocol)];
+  const hop = useSim(currentHop);
+  const { step } = flat[stepIndex];
+  const path = step.move?.path;
+  const history = flat.slice(0, stepIndex).reverse();
 
   return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
-        <span className="text-[12px] font-medium text-ink2">{lines.length} event{lines.length === 1 ? '' : 's'} so far</span>
-        <span className="font-mono text-[10px] text-ink3">deterministic replay</span>
-      </div>
-      <div ref={ref} className="max-h-[520px] space-y-1 overflow-y-auto pr-1 font-mono text-[11.5px] leading-relaxed">
-        {lines.map((f, i) => (
-          <div
-            key={f.step.id}
-            className={cx('rounded px-2 py-1', i === stepIndex ? 'bg-panel2 text-ink' : 'text-ink2')}
-          >
-            <span className="mr-1.5 text-ink3">{String(i + 1).padStart(2, '0')}</span>
-            {f.step.log}
+    <div className="flex h-full min-h-0 flex-col">
+      <section className="ink-pill shrink-0 rounded-xl bg-panel p-3" aria-label="Current event">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-(--accent-soft) px-2 py-1 text-[11px] font-semibold text-ink">
+            <Activity size={13} aria-hidden="true" /> Current event
+          </span>
+          <span className="font-mono text-[11px] text-ink3">Step {stepIndex + 1} / {flat.length}</span>
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <h3 className="mt-2.5 text-[15px] font-semibold leading-snug text-ink">{step.title}</h3>
+          <p className="mt-1 text-[12px] leading-relaxed text-ink2">{eventText(step.log)}</p>
+        </div>
+        {path && path.length > 2 ? (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5 text-[12px] font-medium">
+            <span className="mr-auto font-mono text-[10px] text-ink3">Hop {hop + 1}/{path.length - 1}</span>
+            {labelOf(scenario, path[hop])}
+            <ArrowRight size={15} className="shrink-0 text-(--accent)" aria-label="to" />
+            {labelOf(scenario, path[hop + 1])}
           </div>
-        ))}
+        ) : step.packetLabel && (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5 text-[12px] font-medium text-ink2">
+            <Mail size={14} className="shrink-0 text-(--accent)" aria-hidden="true" />
+            {step.packetLabel}
+          </div>
+        )}
+      </section>
+
+      <div className="mb-2 mt-5 flex items-center gap-2 text-ink2">
+        <History size={14} aria-hidden="true" />
+        <h3 className="text-[12px] font-semibold">Earlier events</h3>
+        <span className="h-px flex-1 bg-line" />
+        <span className="font-mono text-[11px] text-ink3">{history.length}</span>
       </div>
-      <p className="mt-3 text-[11px] leading-snug text-ink3">
-        Seeking backward or forward re-derives the same events — the timeline, inspector and 3D scene all read from one simulation clock.
-      </p>
+      {history.length === 0 ? (
+        <p className="text-[12px] leading-relaxed text-ink3">Play the simulation to build the log. Select an earlier event to revisit that step.</p>
+      ) : (
+        <ol className="min-h-0 flex-1 overflow-y-auto pr-1" aria-label="Earlier events, newest first">
+          {history.map(({ step: event, globalIndex }) => (
+            <li key={event.id} className="relative before:absolute before:top-5 before:bottom-0 before:left-[19px] before:border-l before:border-line last:before:hidden">
+              <button
+                onClick={() => seekTo(globalIndex)}
+                title={`Go to step ${globalIndex + 1}`}
+                className="group relative flex w-full items-start gap-2.5 rounded-lg px-1.5 py-2.5 text-left transition-colors hover:bg-panel focus-visible:-outline-offset-2"
+              >
+                <span className="grid size-[27px] shrink-0 place-items-center rounded-full border border-line bg-panel font-mono text-[11px] font-medium text-ink2 group-hover:border-ink group-hover:bg-(--accent-soft)">
+                  {String(globalIndex + 1).padStart(2, '0')}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1 text-[12.5px] font-semibold leading-snug text-ink">
+                    {event.title}
+                    <CornerUpLeft size={13} className="shrink-0 text-ink3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+                  </span>
+                  <span className="mt-0.5 block text-[12px] leading-relaxed text-ink2">{eventText(event.log)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -337,8 +382,10 @@ function LogTab() {
 
 function SandboxPanel() {
   const protocol = useSim((s) => s.protocol);
+  const theme = useSim(currentTheme);
   const scenario = SCENARIOS[protocol];
-  const sandbox = useSim((s) => s.sandbox);
+  const sandbox = useSim(useShallow(({ sandbox: { posOverrides, extraNodes, removed, offline, latencyMs, sentCount } }) =>
+    ({ posOverrides, extraNodes, removed, offline, latencyMs, sentCount })));
   const addNode = useSim((s) => s.sandboxAddNode);
   const removeSelected = useSim((s) => s.sandboxRemoveSelected);
   const toggleOffline = useSim((s) => s.sandboxToggleOffline);
@@ -350,8 +397,8 @@ function SandboxPanel() {
   const selectNode = useSim((s) => s.selectNode);
   const note = useSim((s) => s.sandboxNote);
 
-  const nodes = nodeMap(scenario, sandbox.posOverrides);
-  const allNodes = [...scenario.nodes.map((n) => nodes.get(n.id)!), ...sandbox.extraNodes].filter((n) => !sandbox.removed.includes(n.id));
+  const nodes = nodeMap(scenario, sandbox.posOverrides, sandbox.extraNodes);
+  const allNodes = [...nodes.values()].filter((n) => !sandbox.removed.includes(n.id));
   const selNode = allNodes.find((n) => n.id === selected);
   const pathBroken = scenario.primaryPath.some((id) => sandbox.offline.includes(id) || sandbox.removed.includes(id));
 
@@ -365,7 +412,7 @@ function SandboxPanel() {
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2 rounded-lg border border-line bg-panel p-3 text-[12.5px] leading-snug text-ink2">
-        <FlaskConical size={15} className="mt-0.5 shrink-0" style={{ color: scenario.accent }} />
+        <FlaskConical size={15} className="mt-0.5 shrink-0" style={{ color: theme.protocol[protocol] }} />
         <span>
           Experiment with <b className="text-ink">{scenario.name}</b> rules. Add fictional nodes, move them, set latency, break links — then send a message and watch. Latency values are simulated for teaching, not measurements.
         </span>
@@ -379,7 +426,7 @@ function SandboxPanel() {
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={send} className="ink-pill col-span-2 flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90" style={{ background: protocolPastel(scenario.id) }}>
+        <button onClick={send} className="ink-pill col-span-2 flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90" style={{ background: theme.pastel[protocol] }}>
           <Send size={15} /> Send message along path
         </button>
         <button onClick={addNode} className="flex items-center justify-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-2 text-[12px] font-medium text-ink hover:bg-panel2">
@@ -466,9 +513,10 @@ function SandboxPanel() {
 
 function ComparePanel() {
   const protocol = useSim((s) => s.protocol);
+  const theme = useSim(currentTheme);
   const cols: { id: string; name: string; color: string }[] = [
-    { id: 'direct', name: 'Direct internet', color: THEME.protocol.direct },
-    ...PROTOCOL_ORDER.map((p) => ({ id: p, name: SCENARIOS[p].name, color: SCENARIOS[p].accent })),
+    { id: 'direct', name: 'Direct internet', color: theme.protocol.direct },
+    ...PROTOCOL_ORDER.map((p) => ({ id: p, name: SCENARIOS[p].name, color: theme.protocol[p] })),
   ];
 
   return (
@@ -515,7 +563,7 @@ export default function Inspector() {
   const tab = useSim((s) => s.rightTab);
   const setTab = useSim((s) => s.setRightTab);
   const protocol = useSim((s) => s.protocol);
-  const scenario = SCENARIOS[protocol];
+  const theme = useSim(currentTheme);
 
   return (
     <aside className="flex w-[min(322px,92vw)] shrink-0 flex-col border-l border-line bg-bg2" aria-label="Information panel">
@@ -529,7 +577,7 @@ export default function Inspector() {
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
                 className={cx('rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors', tab === t.id ? 'bg-panel font-semibold text-ink' : 'text-ink3 hover:text-ink2')}
-                style={tab === t.id ? { boxShadow: `inset 0 -2px 0 ${scenario.accent}` } : undefined}
+                style={tab === t.id ? { boxShadow: `inset 0 -2px 0 ${theme.protocol[protocol]}` } : undefined}
               >
                 {t.label}
               </button>
@@ -545,7 +593,7 @@ export default function Inspector() {
         <>
           <div className="flex shrink-0 items-center gap-2 border-b border-line px-3.5 py-2.5">
             <span className="text-[12.5px] font-semibold text-ink">{mode === 'sandbox' ? 'Sandbox controls' : 'Compare networks'}</span>
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: scenario.accent }} />
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: theme.protocol[protocol] }} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
             {mode === 'sandbox' ? <SandboxPanel /> : <ComparePanel />}

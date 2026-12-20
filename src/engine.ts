@@ -38,9 +38,9 @@ export function arcPoint(a: Vec3, b: Vec3, t: number, height = 0.9): Vec3 {
   return [p[0], p[1] + lift + 0.55, p[2]];
 }
 
-export function nodeMap(scenario: Scenario, overrides?: Record<string, Vec3>): Map<string, SimNode> {
+export function nodeMap(scenario: Scenario, overrides?: Record<string, Vec3>, extra?: SimNode[]): Map<string, SimNode> {
   const m = new Map<string, SimNode>();
-  for (const n of scenario.nodes) {
+  for (const n of extra?.length ? [...scenario.nodes, ...extra] : scenario.nodes) {
     m.set(n.id, overrides?.[n.id] ? { ...n, pos: overrides[n.id] } : n);
   }
   return m;
@@ -51,7 +51,7 @@ export function nodeMap(scenario: Scenario, overrides?: Record<string, Vec3>): M
  * Explicit authored views win; otherwise we generate a truthful local view
  * from the node's adjacency and the active packet state.
  */
-export function knowledgeFor(scenario: Scenario, step: Step, nodeId: string): NodeView {
+export function knowledgeFor(scenario: Scenario, step: Step, nodeId: string, hop = 0): NodeView {
   const authored = step.views?.[nodeId];
   if (authored) return authored;
 
@@ -65,8 +65,11 @@ export function knowledgeFor(scenario: Scenario, step: Step, nodeId: string): No
   if (neighbours.length) knows.push(`Adjacent nodes: ${[...new Set(neighbours)].slice(0, 4).join(', ')}`);
 
   const move = step.move;
-  if (move && (move.from === nodeId || move.to === nodeId)) {
-    knows.push(move.to === nodeId ? `Received from ${labelOf(move.from)}` : `Sending to ${labelOf(move.to)}`);
+  if (move) {
+    const from = move.path[hop];
+    const to = move.path[hop + 1];
+    if (from === nodeId) knows.push(`Sending to ${labelOf(to)}`);
+    if (to === nodeId) knows.push(`Received from ${labelOf(from)}`);
   }
 
   const unknown: string[] = [];

@@ -62,8 +62,7 @@ export interface Prediction {
 }
 
 interface PacketMove {
-  from: string;
-  to: string;
+  path: [string, string, ...string[]];
   kind: 'request' | 'response' | 'message' | 'block' | 'lookup' | 'extend' | 'return';
 }
 
