@@ -641,7 +641,9 @@ function PacketVisual({
   layers,
   kind,
   label,
+  labelRef,
 }: {
+  labelRef: RefObject<HTMLDivElement | null>;
   protocol: string;
   layers: number;
   kind: PacketVisualPropsKind;
@@ -676,7 +678,7 @@ function PacketVisual({
       {/* Label pill floating cleanly ABOVE the packet — never collides with node labels below */}
       {label && (
         <Html position={[0, 0.85, 0]} center distanceFactor={18} zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="node-label">
+          <div ref={labelRef} className="node-label">
             <span className="nl-packet">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dotColor }} />
               {label}
@@ -695,6 +697,7 @@ function useSceneNodes(scenario: Scenario) {
 
 function GuidedPacket({ scenario }: { scenario: Scenario }) {
   const nodes = useSceneNodes(scenario);
+  const labelRef = useRef<HTMLDivElement>(null);
   const segment = useSim((s) => Math.floor(s.sandbox.packet.position));
   const groupRef = useRef<THREE.Group>(null);
   const reduced = useSim((s) => s.reducedMotion);
@@ -705,6 +708,7 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
     if (!flatStep || !groupRef.current) return;
     const step = flatStep.step;
     let pos: Vec3 | null = null;
+    let scale = 1;
 
     if (sim.mode === 'sandbox') {
       const pkt = sim.sandbox.packet;
@@ -723,7 +727,20 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
       const a = nodes.get(path[seg])?.pos;
       const b = nodes.get(path[seg + 1])?.pos;
       if (!a || !b) { groupRef.current.visible = false; packetWorld.valid = false; return; }
-      pos = arcPoint(a, b, easeInOut(fraction), 0.65);
+      const t = easeInOut(fraction);
+      pos = arcPoint(a, b, t, 0.65);
+
+      // Meet a locally held packet at its resting height on arrival and departure.
+      const previous = sim.flat[sim.stepIndex - 1]?.step;
+      const next = sim.flat[sim.stepIndex + 1]?.step;
+      if (seg === 0 && previous?.restAt === path[0]) pos[1] += 0.73 * (1 - t);
+      if (seg === path.length - 2 && next?.restAt === path.at(-1)) pos[1] += 0.73 * t;
+
+      // Finish delivery before an independent packet appears at another sender.
+      const nextSender = next?.move?.path[0] ?? next?.restAt;
+      if (!reduced && nextSender && nextSender !== path.at(-1)) {
+        scale = Math.min(1, (1 - sim.progress) * (step.duration ?? 2.5) / 0.25);
+      }
     } else if (step.restAt) {
       const n = nodes.get(step.restAt);
       if (!n) { groupRef.current.visible = false; packetWorld.valid = false; return; }
@@ -733,6 +750,8 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
 
     if (!pos) { groupRef.current.visible = false; packetWorld.valid = false; return; }
     groupRef.current.visible = true;
+    groupRef.current.scale.setScalar(scale);
+    if (labelRef.current) labelRef.current.style.opacity = String(scale);
     groupRef.current.position.set(pos[0], pos[1], pos[2]);
     packetWorld.current.set(pos[0], pos[1], pos[2]);
     packetWorld.valid = true;
@@ -758,7 +777,7 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
   }
   return (
     <group ref={groupRef}>
-      <PacketVisual protocol={protocol} layers={layers} kind={kind} label={label} />
+      <PacketVisual labelRef={labelRef} protocol={protocol} layers={layers} kind={kind} label={label} />
     </group>
   );
 }
