@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
+  Activity, ArrowRight, CornerUpLeft, History, Mail,
   AlertTriangle, Check, ChevronDown, Crosshair, Eye, EyeOff, Layers, Lock, Plus, Power, RotateCcw,
   Send, Trash2, X, FlaskConical,
 } from 'lucide-react';
@@ -297,38 +298,80 @@ function InspectorTab() {
 
 /* --------------------------------- Log tab --------------------------------- */
 
+function eventText(log: string) {
+  return log.replace(/^[├└]──\s*/, '');
+}
+
 function LogTab() {
   const flat = useSim((s) => s.flat);
   const stepIndex = useSim((s) => s.stepIndex);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [stepIndex]);
-
-  const lines = flat.slice(0, stepIndex + 1);
+  const seekTo = useSim((s) => s.seekTo);
+  const scenario = SCENARIOS[useSim((s) => s.protocol)];
+  const hop = useSim(currentHop);
+  const { step } = flat[stepIndex];
+  const path = step.move?.path;
+  const history = flat.slice(0, stepIndex).reverse();
 
   return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
-        <span className="text-[12px] font-medium text-ink2">{lines.length} event{lines.length === 1 ? '' : 's'} so far</span>
-        <span className="font-mono text-[10px] text-ink3">deterministic replay</span>
-      </div>
-      <div ref={ref} className="max-h-[520px] space-y-1 overflow-y-auto pr-1 font-mono text-[11.5px] leading-relaxed">
-        {lines.map((f, i) => (
-          <div
-            key={f.step.id}
-            className={cx('rounded px-2 py-1', i === stepIndex ? 'bg-panel2 text-ink' : 'text-ink2')}
-          >
-            <span className="mr-1.5 text-ink3">{String(i + 1).padStart(2, '0')}</span>
-            {f.step.log}
+    <div className="flex h-full min-h-0 flex-col">
+      <section className="ink-pill shrink-0 rounded-xl bg-panel p-3" aria-label="Current event">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-(--accent-soft) px-2 py-1 text-[11px] font-semibold text-ink">
+            <Activity size={13} aria-hidden="true" /> Current event
+          </span>
+          <span className="font-mono text-[11px] text-ink3">Step {stepIndex + 1} / {flat.length}</span>
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <h3 className="mt-2.5 text-[15px] font-semibold leading-snug text-ink">{step.title}</h3>
+          <p className="mt-1 text-[12px] leading-relaxed text-ink2">{eventText(step.log)}</p>
+        </div>
+        {path && path.length > 2 ? (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5 text-[12px] font-medium">
+            <span className="mr-auto font-mono text-[10px] text-ink3">Hop {hop + 1}/{path.length - 1}</span>
+            {labelOf(scenario, path[hop])}
+            <ArrowRight size={15} className="shrink-0 text-(--accent)" aria-label="to" />
+            {labelOf(scenario, path[hop + 1])}
           </div>
-        ))}
+        ) : step.packetLabel && (
+          <div className="mt-2.5 flex items-center gap-2 border-t border-line pt-2.5 text-[12px] font-medium text-ink2">
+            <Mail size={14} className="shrink-0 text-(--accent)" aria-hidden="true" />
+            {step.packetLabel}
+          </div>
+        )}
+      </section>
+
+      <div className="mb-2 mt-5 flex items-center gap-2 text-ink2">
+        <History size={14} aria-hidden="true" />
+        <h3 className="text-[12px] font-semibold">Earlier events</h3>
+        <span className="h-px flex-1 bg-line" />
+        <span className="font-mono text-[11px] text-ink3">{history.length}</span>
       </div>
-      <p className="mt-3 text-[11px] leading-snug text-ink3">
-        Seeking backward or forward re-derives the same events — the timeline, inspector and 3D scene all read from one simulation clock.
-      </p>
+      {history.length === 0 ? (
+        <p className="text-[12px] leading-relaxed text-ink3">Play the simulation to build the log. Select an earlier event to revisit that step.</p>
+      ) : (
+        <ol className="min-h-0 flex-1 overflow-y-auto pr-1" aria-label="Earlier events, newest first">
+          {history.map(({ step: event, globalIndex }) => (
+            <li key={event.id} className="relative before:absolute before:top-5 before:bottom-0 before:left-[19px] before:border-l before:border-line last:before:hidden">
+              <button
+                onClick={() => seekTo(globalIndex)}
+                title={`Go to step ${globalIndex + 1}`}
+                className="group relative flex w-full items-start gap-2.5 rounded-lg px-1.5 py-2.5 text-left transition-colors hover:bg-panel focus-visible:-outline-offset-2"
+              >
+                <span className="grid size-[27px] shrink-0 place-items-center rounded-full border border-line bg-panel font-mono text-[11px] font-medium text-ink2 group-hover:border-ink group-hover:bg-(--accent-soft)">
+                  {String(globalIndex + 1).padStart(2, '0')}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1 text-[12.5px] font-semibold leading-snug text-ink">
+                    {event.title}
+                    <CornerUpLeft size={13} className="shrink-0 text-ink3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+                  </span>
+                  <span className="mt-0.5 block text-[12px] leading-relaxed text-ink2">{eventText(event.log)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
