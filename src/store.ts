@@ -178,7 +178,11 @@ export const useSim = create<SimState>()((set, get) => {
           rightTab: 'explain',
         };
       }),
-    setMode: (m) => set({ mode: m, pendingPrediction: m === 'guided' ? get().pendingPrediction : null }),
+    setMode: (mode) => set((s) => ({
+      mode,
+      pendingPrediction: mode === 'guided' ? s.pendingPrediction : null,
+      selectedNode: mode !== 'sandbox' && s.selectedNode?.startsWith('extra-') ? null : s.selectedNode,
+    })),
     setDifficulty: (d) => set({ difficulty: d }),
     setQuality: (q) => set({ quality: q }),
     togglePlay: () => {
@@ -240,15 +244,17 @@ export const useSim = create<SimState>()((set, get) => {
       // sandbox packet travel
       if (s.mode === 'sandbox' && s.sandbox.packet.active && !s.sandbox.packet.delivered && !s.sandbox.packet.blockedAt) {
         const path = SCENARIOS[s.protocol].primaryPath;
-        const speedSegs = 1.4 / (s.sandbox.latencyMs / 120) / s.speed;
+        const speedSegs = 1.4 * s.speed / (s.sandbox.latencyMs / 120);
         const pos = s.sandbox.packet.position + dt * speedSegs;
-        const blockedIdx = Math.floor(pos) + 1;
-        const blockedNode = path[blockedIdx];
-        if (blockedNode && s.sandbox.offline.includes(blockedNode)) {
+        // Check both ends of every traversed link, including after a long frame.
+        const last = Math.min(path.length - 1, Math.floor(pos) + 1);
+        for (let i = Math.floor(s.sandbox.packet.position); i <= last; i++) {
+          const blockedNode = path[i];
+          if (!s.sandbox.offline.includes(blockedNode)) continue;
           set({
             sandbox: {
               ...s.sandbox,
-              packet: { ...s.sandbox.packet, position: Math.floor(pos), blockedAt: blockedNode },
+              packet: { ...s.sandbox.packet, position: Math.max(i - 1, Math.floor(s.sandbox.packet.position)), blockedAt: blockedNode },
             },
             sandboxNote: `${SCENARIOS[s.protocol].nodes.find((n) => n.id === blockedNode)?.label ?? blockedNode} is offline — the message cannot pass. Toggle it back online or remove the failure.`,
           });
@@ -367,6 +373,9 @@ export const useSim = create<SimState>()((set, get) => {
       set({
         sandbox: {
           ...s.sandbox,
+          packet: off && s.sandbox.packet.blockedAt === id
+            ? { ...s.sandbox.packet, blockedAt: null }
+            : s.sandbox.packet,
           offline: off ? s.sandbox.offline.filter((x) => x !== id) : [...s.sandbox.offline, id],
         },
         sandboxNote: off ? `${id} back online.` : `${id} marked offline — messages will stall if it is on the path.`,
@@ -378,11 +387,11 @@ export const useSim = create<SimState>()((set, get) => {
     sandboxSend: () => {
       const s = get();
       const path = SCENARIOS[s.protocol].primaryPath;
-      const first = path[1];
+      const first = s.sandbox.offline.includes(path[0]) ? path[0] : path[1];
       if (first && s.sandbox.offline.includes(first)) {
         set({
           sandbox: { ...s.sandbox, packet: { active: true, position: 0, delivered: false, blockedAt: first } },
-          sandboxNote: `Blocked immediately: the first hop (${SCENARIOS[s.protocol].nodes.find((n) => n.id === first)?.label}) is offline.`,
+          sandboxNote: `Blocked immediately: the starting link (${SCENARIOS[s.protocol].nodes.find((n) => n.id === first)?.label}) is offline.`,
         });
         return;
       }
@@ -394,6 +403,16 @@ export const useSim = create<SimState>()((set, get) => {
     sandboxReset: () => set({ sandbox: freshSandbox(), sandboxNote: null }),
   };
 });
+
+// Subscribe to segment changes without re-rendering on every animation frame.
+export function currentHop(s: SimState): number {
+  if (s.mode === 'sandbox') {
+    const packet = s.sandbox.packet;
+    return packet.active && !packet.delivered && !packet.blockedAt ? Math.floor(packet.position) : -1;
+  }
+  const path = s.flat[s.stepIndex]?.step.move?.path;
+  return path ? Math.min(path.length - 2, Math.floor(s.progress * (path.length - 1))) : -1;
+}
 
 export const currentStep = (s: SimState) => s.flat[s.stepIndex];
 export const currentScenario = (s: SimState) => SCENARIOS[s.protocol];

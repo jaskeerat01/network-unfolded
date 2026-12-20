@@ -2,7 +2,7 @@ import { useMemo, useRef, type ComponentRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, Html, Line, OrbitControls, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
-import { useSim, currentScenario, currentStep } from '../store';
+import { useSim, currentHop, currentScenario, currentStep } from '../store';
 import { arcPoint, easeInOut, nodeMap, unknownNodeIds } from '../engine';
 import { SCENARIOS } from '../data';
 import { THEME } from '../theme';
@@ -543,7 +543,9 @@ function EdgeLine({
 }) {
   const reduced = useSim((s) => s.reducedMotion);
   const pulseRef = useRef<THREE.Mesh>(null);
-  const { points, curve, arrowPos, quat } = useMemo(() => edgeCurve(a, b), [a, b]);
+  const { points, curve, arrowPos, quat } = useMemo(() => edgeCurve(
+    [a[0], a[1] + 0.36, a[2]], [b[0], b[1] + 0.36, b[2]],
+  ), [a, b]);
   const color = current ? accent : active ? THEME.scene.edgeInk : EDGE_IDLE;
 
   useFrame(({ clock }) => {
@@ -552,10 +554,10 @@ function EdgeLine({
       if (pulseRef.current) pulseRef.current.visible = false;
       return;
     }
-    pulseRef.current.visible = sim.playing || sim.mode === 'sandbox';
-    const t = (clock.elapsedTime * 0.25) % 1;
-    const p = curve.getPoint(t);
-    pulseRef.current.position.copy(p);
+    pulseRef.current.visible = sim.mode === 'sandbox' ? current : sim.playing;
+    if (!pulseRef.current.visible) return;
+    const t = sim.mode === 'sandbox' ? sim.sandbox.packet.position % 1 : (clock.elapsedTime * 0.25) % 1;
+    curve.getPoint(t, pulseRef.current.position);
   });
 
   if (opacity <= 0.04) return null;
@@ -686,7 +688,14 @@ function PacketVisual({
   );
 }
 
+function useSceneNodes(scenario: Scenario) {
+  const overrides = useSim((s) => s.mode === 'sandbox' ? s.sandbox.posOverrides : undefined);
+  return useMemo(() => nodeMap(scenario, overrides), [scenario, overrides]);
+}
+
 function GuidedPacket({ scenario }: { scenario: Scenario }) {
+  const nodes = useSceneNodes(scenario);
+  const segment = useSim((s) => Math.floor(s.sandbox.packet.position));
   const groupRef = useRef<THREE.Group>(null);
   const reduced = useSim((s) => s.reducedMotion);
 
@@ -695,8 +704,6 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
     const flatStep = sim.flat[sim.stepIndex];
     if (!flatStep || !groupRef.current) return;
     const step = flatStep.step;
-    const overrides = sim.mode === 'sandbox' ? sim.sandbox.posOverrides : undefined;
-    const nodes = nodeMap(scenario, overrides);
     let pos: Vec3 | null = null;
 
     if (sim.mode === 'sandbox') {
@@ -710,10 +717,13 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
       if (!a || !b) { groupRef.current.visible = false; return; }
       pos = arcPoint(a, b, frac, 0.55);
     } else if (step.move) {
-      const a = nodes.get(step.move.from)?.pos;
-      const b = nodes.get(step.move.to)?.pos;
+      const path = step.move.path;
+      const seg = currentHop(sim);
+      const fraction = sim.progress * (path.length - 1) - seg;
+      const a = nodes.get(path[seg])?.pos;
+      const b = nodes.get(path[seg + 1])?.pos;
       if (!a || !b) { groupRef.current.visible = false; packetWorld.valid = false; return; }
-      pos = arcPoint(a, b, easeInOut(sim.progress), 0.65);
+      pos = arcPoint(a, b, easeInOut(fraction), 0.65);
     } else if (step.restAt) {
       const n = nodes.get(step.restAt);
       if (!n) { groupRef.current.visible = false; packetWorld.valid = false; return; }
@@ -739,7 +749,7 @@ function GuidedPacket({ scenario }: { scenario: Scenario }) {
   let label = step.packetLabel;
   if (mode === 'sandbox') {
     if (!sbActive) return <group ref={groupRef} />;
-    const seg = Math.min(scenario.primaryPath.length - 2, Math.floor(useSim.getState().sandbox.packet.position));
+    const seg = Math.min(scenario.primaryPath.length - 2, segment);
     layers = scenario.id === 'tor' ? Math.max(0, scenario.primaryPath.length - 2 - seg) : 1;
     kind = scenario.id === 'freenet' ? 'block' : 'message';
     label = scenario.id === 'tor' ? 'Tor cell' : scenario.id === 'i2p' ? 'Garlic bundle' : 'Data block';
@@ -875,13 +885,14 @@ function NodeField({ scenario }: { scenario: Scenario }) {
   const selected = useSim((s) => s.selectedNode);
   const viewFrom = useSim((s) => s.viewFromNode);
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
-  const sandbox = useSim((s) => s.sandbox);
+  const removed = useSim((s) => s.sandbox.removed);
+  const offlineIds = useSim((s) => s.sandbox.offline);
+  const extra = useSim((s) => s.sandbox.extraNodes);
+  const overrides = useSim((s) => s.sandbox.posOverrides);
   const protocol = useSim((s) => s.protocol);
-
-  const overrides = mode === 'sandbox' ? sandbox.posOverrides : undefined;
-  const nodes = nodeMap(scenario, overrides);
-  const extra = mode === 'sandbox' ? sandbox.extraNodes : [];
-  const allNodes = [...scenario.nodes.map((n) => nodes.get(n.id)!), ...extra];
+  const allNodes = mode === 'sandbox'
+    ? [...nodeMap(scenario, overrides, extra).values()]
+    : scenario.nodes;
 
   const activeEndpointIds = useMemo(() => {
     const set = new Set<string>();
@@ -891,7 +902,7 @@ function NodeField({ scenario }: { scenario: Scenario }) {
       if (e) { set.add(e.from); set.add(e.to); }
     }
     (step.highlight ?? []).forEach((id) => set.add(id));
-    if (step.move) { set.add(step.move.from); set.add(step.move.to); }
+    step.move?.path.forEach((id) => set.add(id));
     if (step.restAt) set.add(step.restAt);
     if (selected) set.add(selected);
     return set;
@@ -907,23 +918,22 @@ function NodeField({ scenario }: { scenario: Scenario }) {
   return (
     <group>
       {allNodes.map((node) => {
-        const isExtra = node.id.startsWith('extra-');
         let visible = true;
         let dimmed = false;
         if (mode === 'sandbox') {
-          visible = !sandbox.removed.includes(node.id);
+          visible = !removed.includes(node.id);
         } else if (step) {
           visible = !step.showNodes || step.showNodes.includes(node.id);
           dimmed = Boolean(step.dimNodes?.includes(node.id));
         }
         // Declutter: hide unused background scenery nodes unless in Advanced mode or Sandbox
-        if (mode === 'guided' && difficulty !== 'advanced' && node.background && !isExtra) {
+        if (mode === 'guided' && difficulty !== 'advanced' && node.background && !step?.move?.path.includes(node.id)) {
           visible = false;
         }
 
         const unknown = unknownSet.has(node.id) && node.id !== viewFrom;
         const offline =
-          (mode === 'sandbox' && sandbox.offline.includes(node.id)) ||
+          (mode === 'sandbox' && offlineIds.includes(node.id)) ||
           Boolean(step?.failedNodes?.includes(node.id) && mode === 'guided');
 
         let opacity = 1;
@@ -934,7 +944,7 @@ function NodeField({ scenario }: { scenario: Scenario }) {
 
         const highlighted = Boolean(
           (mode === 'guided' && step?.highlight?.includes(node.id)) ||
-          (mode === 'sandbox' && scenario.primaryPath.includes(node.id) && !sandbox.offline.includes(node.id)),
+          (mode === 'sandbox' && scenario.primaryPath.includes(node.id) && !offlineIds.includes(node.id)),
         );
 
         return (
@@ -956,12 +966,13 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
   const mode = useSim((s) => s.mode);
   const difficulty = useSim((s) => s.difficulty);
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
-  const sandbox = useSim((s) => s.sandbox);
+  const removed = useSim((s) => s.sandbox.removed);
+  const hop = useSim(currentHop);
+  const path = mode === 'sandbox' ? scenario.primaryPath : step?.move?.path;
   const viewFrom = useSim((s) => s.viewFromNode);
   const hideInactive = useSim((s) => s.hideInactive);
 
-  const overrides = mode === 'sandbox' ? sandbox.posOverrides : undefined;
-  const nodes = nodeMap(scenario, overrides);
+  const nodes = useSceneNodes(scenario);
 
   const unknownSet = useMemo(() => {
     if (!viewFrom || !step || mode !== 'guided') return new Set<string>();
@@ -970,8 +981,8 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
 
   const hiddenBg = useMemo(() => {
     if (mode !== 'guided' || difficulty === 'advanced') return new Set<string>();
-    return new Set(scenario.nodes.filter((n) => n.background).map((n) => n.id));
-  }, [mode, difficulty, scenario.nodes]);
+    return new Set(scenario.nodes.filter((n) => n.background && !path?.includes(n.id)).map((n) => n.id));
+  }, [mode, difficulty, scenario.nodes, path]);
 
   return (
     <group>
@@ -980,16 +991,16 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
         const aNode = nodes.get(edge.from);
         const bNode = nodes.get(edge.to);
         if (!aNode || !bNode) return null;
-        const aVisible = mode === 'sandbox' ? !sandbox.removed.includes(edge.from) : !step?.showNodes || step.showNodes.includes(edge.from);
-        const bVisible = mode === 'sandbox' ? !sandbox.removed.includes(edge.to) : !step?.showNodes || step.showNodes.includes(edge.to);
+        const aVisible = mode === 'sandbox' ? !removed.includes(edge.from) : !step?.showNodes || step.showNodes.includes(edge.from);
+        const bVisible = mode === 'sandbox' ? !removed.includes(edge.to) : !step?.showNodes || step.showNodes.includes(edge.to);
         if (!aVisible || !bVisible) return null;
 
-        const active = mode === 'sandbox'
-          ? scenario.primaryPath.includes(edge.from) && scenario.primaryPath.includes(edge.to)
-          : Boolean(step?.activeEdges?.includes(edge.id));
-        const current = mode === 'guided' && Boolean(step?.move &&
-          ((step.move.from === edge.from && step.move.to === edge.to) ||
-            (step.move.from === edge.to && step.move.to === edge.from)));
+        const start = path?.indexOf(edge.from) ?? -1;
+        const end = path?.indexOf(edge.to) ?? -1;
+        const onPath = start >= 0 && end >= 0 && Math.abs(start - end) === 1;
+        const active = onPath || (mode === 'guided' && Boolean(step?.activeEdges?.includes(edge.id)));
+        const current = onPath && Math.min(start, end) === hop;
+        const reverse = onPath && start > end;
 
         // Declutter: hide unrelated dashed info edges unless active in this step
         if (mode === 'guided' && edge.kind === 'info' && !active) return null;
@@ -998,14 +1009,12 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
         if (unknownSet.has(edge.from) || unknownSet.has(edge.to)) opacity = 0.14;
         else if (hideInactive && mode === 'guided' && !active) opacity = 0.15;
 
-        const a: Vec3 = [aNode.pos[0], aNode.pos[1] + 0.36, aNode.pos[2]];
-        const b: Vec3 = [bNode.pos[0], bNode.pos[1] + 0.36, bNode.pos[2]];
         return (
           <EdgeLine
             key={edge.id}
             edge={edge}
-            a={a}
-            b={b}
+            a={reverse ? bNode.pos : aNode.pos}
+            b={reverse ? aNode.pos : bNode.pos}
             active={active}
             current={current}
             accent={scenario.accent}
@@ -1020,9 +1029,9 @@ function EdgeField({ scenario }: { scenario: Scenario }) {
 function TunnelField({ scenario }: { scenario: Scenario }) {
   const mode = useSim((s) => s.mode);
   const step = useSim((s) => s.flat[s.stepIndex]?.step);
-  const sandbox = useSim((s) => s.sandbox);
+  const nodes = useSceneNodes(scenario);
+  const removed = useSim((s) => s.sandbox.removed);
   if (!scenario.tunnels) return null;
-  const nodes = nodeMap(scenario, mode === 'sandbox' ? sandbox.posOverrides : undefined);
   return (
     <group>
       {scenario.tunnels.map((t) => (
@@ -1030,7 +1039,7 @@ function TunnelField({ scenario }: { scenario: Scenario }) {
           key={t.id}
           path={t.path}
           color={t.color}
-          active={mode === 'sandbox' ? true : Boolean(step?.tunnelHighlight?.includes(t.id))}
+          active={mode === 'sandbox' ? !t.path.some((id) => removed.includes(id)) : Boolean(step?.tunnelHighlight?.includes(t.id))}
           nodes={nodes}
         />
       ))}

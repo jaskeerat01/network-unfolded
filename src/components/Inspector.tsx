@@ -3,7 +3,8 @@ import {
   AlertTriangle, Check, ChevronDown, Crosshair, Eye, EyeOff, Layers, Lock, Plus, Power, RotateCcw,
   Send, Trash2, X, FlaskConical,
 } from 'lucide-react';
-import { useSim, type RightTab } from '../store';
+import { useShallow } from 'zustand/react/shallow';
+import { currentHop, useSim, type RightTab } from '../store';
 import { knowledgeFor, nodeMap } from '../engine';
 import { COMPARE_ROWS, PROTOCOL_ORDER, REFS, SCENARIOS } from '../data';
 import { protocolPastel, THEME } from '../theme';
@@ -192,12 +193,11 @@ function InspectorTab() {
   const setViewFrom = useSim((s) => s.setViewFromNode);
   const https = useSim((s) => s.https);
 
-  const node: SimNode | undefined =
-    scenario.nodes.find((n) => n.id === selected) ??
-    useSim.getState().sandbox.extraNodes.find((n) => n.id === selected);
+  const hop = useSim(currentHop);
+  const node: SimNode | undefined = scenario.nodes.find((n) => n.id === selected);
 
   const viewNodeId = viewFrom ?? selected;
-  const view = viewNodeId && step ? knowledgeFor(scenario, step, viewNodeId) : null;
+  const view = viewNodeId && step ? knowledgeFor(scenario, step, viewNodeId, hop) : null;
 
   return (
     <div className="space-y-4">
@@ -275,10 +275,10 @@ function InspectorTab() {
             <div className="flex justify-between gap-2"><dt className="text-ink3">Carrying</dt><dd className="text-right font-medium text-ink">{step.packetLabel ?? '—'}</dd></div>
             {step.move && (
               <>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">From</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.from)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">To</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.to)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">Previous hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.from)}</dd></div>
-                <div className="flex justify-between gap-2"><dt className="text-ink3">Next hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.to)}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">From</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path[0])}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">To</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path.at(-1))}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">Previous hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path[hop])}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-ink3">Next hop</dt><dd className="text-right text-ink2">{labelOf(scenario, step.move.path[hop + 1])}</dd></div>
               </>
             )}
             {step.restAt && <div className="flex justify-between gap-2"><dt className="text-ink3">Held by</dt><dd className="text-right text-ink2">{labelOf(scenario, step.restAt)}</dd></div>}
@@ -338,7 +338,8 @@ function LogTab() {
 function SandboxPanel() {
   const protocol = useSim((s) => s.protocol);
   const scenario = SCENARIOS[protocol];
-  const sandbox = useSim((s) => s.sandbox);
+  const sandbox = useSim(useShallow(({ sandbox: { posOverrides, extraNodes, removed, offline, latencyMs, sentCount } }) =>
+    ({ posOverrides, extraNodes, removed, offline, latencyMs, sentCount })));
   const addNode = useSim((s) => s.sandboxAddNode);
   const removeSelected = useSim((s) => s.sandboxRemoveSelected);
   const toggleOffline = useSim((s) => s.sandboxToggleOffline);
@@ -350,8 +351,8 @@ function SandboxPanel() {
   const selectNode = useSim((s) => s.selectNode);
   const note = useSim((s) => s.sandboxNote);
 
-  const nodes = nodeMap(scenario, sandbox.posOverrides);
-  const allNodes = [...scenario.nodes.map((n) => nodes.get(n.id)!), ...sandbox.extraNodes].filter((n) => !sandbox.removed.includes(n.id));
+  const nodes = nodeMap(scenario, sandbox.posOverrides, sandbox.extraNodes);
+  const allNodes = [...nodes.values()].filter((n) => !sandbox.removed.includes(n.id));
   const selNode = allNodes.find((n) => n.id === selected);
   const pathBroken = scenario.primaryPath.some((id) => sandbox.offline.includes(id) || sandbox.removed.includes(id));
 
