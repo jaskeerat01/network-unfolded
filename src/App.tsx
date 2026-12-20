@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
 import { BookOpen, Camera, Crosshair, Eye, EyeOff, FlaskConical, Maximize, Video } from 'lucide-react';
 import TopBar from './components/TopBar';
 import Sidebar from './components/Sidebar';
@@ -7,8 +7,7 @@ import Timeline from './components/Timeline';
 import SceneCanvas from './components/Scene';
 import { PredictionCard } from './components/Overlays';
 import { useSim } from './store';
-import { SCENARIOS } from './data';
-import { protocolPastel, THEME } from './theme';
+import { currentTheme } from './theme';
 import { toggleFullscreen, cx } from './utils';
 
 const XRayModal = lazy(() => import('./components/XRayModal'));
@@ -23,7 +22,7 @@ function CanvasChrome() {
   const setFollow = useSim((s) => s.setFollowPacket);
   const hideInactive = useSim((s) => s.hideInactive);
   const setHideInactive = useSim((s) => s.setHideInactive);
-  const scenario = SCENARIOS[protocol];
+  const theme = useSim(currentTheme);
   const cur = useSim((s) => s.flat[s.stepIndex]);
   const mobilePanel = useSim((s) => s.mobilePanel);
   const setMobilePanel = useSim((s) => s.setMobilePanel);
@@ -36,12 +35,12 @@ function CanvasChrome() {
         <div className="rounded-xl border border-line bg-panel/95 px-3 py-1.5 backdrop-blur">
           {mode === 'guided' && cur && (
             <>
-              <span className="text-[12px] font-semibold" style={{ color: scenario.accent }}>{cur.step.op}</span>
+              <span className="text-[12px] font-semibold" style={{ color: theme.protocol[protocol] }}>{cur.step.op}</span>
               <span className="mt-0.5 hidden text-[11px] text-ink3 sm:block">{cur.chapterTitle}</span>
             </>
           )}
           {mode === 'sandbox' && (
-            <span className="flex items-center gap-1.5 font-mono text-[11px] text-ink2"><FlaskConical size={12} style={{ color: scenario.accent }} /> Sandbox — fictional traffic only</span>
+            <span className="flex items-center gap-1.5 font-mono text-[11px] text-ink2"><FlaskConical size={12} style={{ color: theme.protocol[protocol] }} /> Sandbox — fictional traffic only</span>
           )}
           {mode === 'compare' && (
             <span className="font-mono text-[11px] text-ink2">Compare — four journeys looping in sync</span>
@@ -83,9 +82,9 @@ function CanvasChrome() {
 
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-center gap-3 md:flex">
         <span className="flex items-center gap-2.5 rounded-full border border-line bg-panel/92 px-3 py-1 text-[10.5px] font-medium text-ink2 backdrop-blur">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-ink" style={{ background: THEME.scene.packetRequest }} />request</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-ink" style={{ background: THEME.scene.packetResponse }} />response</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-ink" style={{ background: THEME.scene.packetExtend }} />handshake</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-ink" style={{ background: theme.scene.packetRequest }} />request</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-ink" style={{ background: theme.scene.packetResponse }} />response</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-ink" style={{ background: theme.scene.packetExtend }} />handshake</span>
         </span>
         <span className="hidden items-center gap-1.5 rounded-full border border-line bg-panel/85 px-2.5 py-1 font-mono text-[10px] text-ink3 xl:flex">
           <Crosshair size={11} /> drag orbit · scroll zoom · click node
@@ -102,11 +101,15 @@ export default function App() {
   const setMobilePanel = useSim((s) => s.setMobilePanel);
   const xrayOpen = useSim((s) => s.xrayOpen);
 
-  // keep CSS accent variables synchronized with active protocol
-  useEffect(() => {
-    document.documentElement.style.setProperty('--accent', SCENARIOS[protocol].accent);
-    document.documentElement.style.setProperty('--accent-soft', protocolPastel(protocol));
-  }, [protocol]);
+  const darkMode = useSim((s) => s.darkMode);
+  const theme = useSim(currentTheme);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = darkMode ? 'dark' : 'light';
+    root.style.setProperty('--accent', theme.protocol[protocol]);
+    root.style.setProperty('--accent-soft', theme.pastel[protocol]);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.rail);
+  }, [darkMode, protocol, theme]);
 
   // deterministic playback clock
   useEffect(() => {

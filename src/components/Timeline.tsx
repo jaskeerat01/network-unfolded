@@ -2,7 +2,7 @@ import { Crosshair, Layers, Pause, Play, Repeat, RotateCcw, Send, SkipBack, Skip
 import { useSim } from '../store';
 import { SCENARIOS } from '../data';
 import { chapterRange } from '../engine';
-import { protocolPastel } from '../theme';
+import { currentTheme } from '../theme';
 import { cx } from '../utils';
 
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
@@ -30,6 +30,7 @@ function IconBtn({ label, onClick, children, active, disabled }: {
 export default function Timeline() {
   const mode = useSim((s) => s.mode);
   const protocol = useSim((s) => s.protocol);
+  const theme = useSim(currentTheme);
   const scenario = SCENARIOS[protocol];
   const flat = useSim((s) => s.flat);
   const stepIndex = useSim((s) => s.stepIndex);
@@ -69,7 +70,7 @@ export default function Timeline() {
         <button
           onClick={sandboxSend}
           className="ink-pill flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90"
-          style={{ background: protocolPastel(protocol) }}
+          style={{ background: theme.pastel[protocol] }}
         >
           <Send size={15} /> Send a message
         </button>
@@ -99,7 +100,7 @@ export default function Timeline() {
             aria-label={playing ? 'Pause (Space)' : 'Play (Space)'}
             title={pending ? 'Answer the prediction to continue' : playing ? 'Pause (Space)' : 'Play (Space)'}
             className="ink-pill flex h-10 w-10 items-center justify-center rounded-full text-ink transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ background: protocolPastel(protocol) }}
+            style={{ background: theme.pastel[protocol] }}
           >
             {atEnd && !playing ? <RotateCcw size={17} /> : playing ? <Pause size={17} /> : <Play size={17} className="ml-0.5" />}
           </button>
@@ -156,7 +157,7 @@ export default function Timeline() {
         </div>
       </div>
       <div className="absolute inset-x-0 top-0 h-[2px] bg-line/60">
-        <div className="h-full transition-[width] duration-100" style={{ width: `${progress * 100}%`, background: scenario.accent }} />
+        <div className="h-full transition-[width] duration-100" style={{ width: `${progress * 100}%`, background: theme.protocol[protocol] }} />
       </div>
       <span className="sr-only">Protocol {protocol}</span>
     </footer>

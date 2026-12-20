@@ -1,15 +1,13 @@
-import type { ProtocolId } from './types';
-
 /**
  * Shared palette for the Network Unfolded "Warm Paper Blueprint" theme.
  * Mirrors CSS custom properties in src/index.css for WebGL materials and data modules.
  */
 export const THEME = {
+  rail: '#efe6d8',
   panel: '#fbf8f3',   // crisp ivory paper card
   line: '#d6cab8',    // calm hairline border
   line2: '#1f1d19',   // crisp ink outline
 
-  ink: '#1f1d19',     // primary charcoal ink
   ink3: '#6c655a',    // muted metadata (~5.0:1 on paper)
 
   // Rich readable accents (for text, links, active wires)
@@ -73,6 +71,31 @@ export const THEME = {
   },
 } as const;
 
-export function protocolPastel(id: ProtocolId): string {
-  return THEME.pastel[id];
-}
+// Keep the physical hardware fills and ink decals consistent on both stages.
+const DARK_THEME = {
+  ...THEME,
+  rail: '#20242b',
+  panel: '#292e36',
+  line: '#404752',
+  line2: '#a4acb8',
+  ink3: '#adb5c1',
+  protocol: { tor: '#ffad72', i2p: '#89bfff', freenet: '#7bd9a4', direct: '#d6cfc4' },
+  pastel: { ...THEME.pastel, tor: '#583823', i2p: '#233f60', freenet: '#1c4936' },
+  semantic: { ...THEME.semantic, ok: '#82dca2', warn: '#f2c073', bad: '#ff928e' },
+  scene: {
+    ...THEME.scene,
+    stage: '#171b22',
+    fog: '#171b22',
+    gridCell: '#2b323d',
+    gridSection: '#424b59',
+    edgeIdle: '#8d9bab',
+    edgeInk: '#d2dae5',
+    packetRequest: '#ff9957',
+    packetResponse: '#67d995',
+    packetExtend: '#bca2ff',
+    packetLookup: '#efc06a',
+    packetBlock: '#73d6b0',
+  },
+} as const;
+
+export const currentTheme = (state: { darkMode: boolean }) => state.darkMode ? DARK_THEME : THEME;

@@ -57,6 +57,7 @@ interface SimState {
   xraySeparation: number;
   https: boolean;
   textSize: TextSize;
+  darkMode: boolean;
   reducedMotion: boolean;
   sidebarCollapsed: boolean;
   mobilePanel: boolean;
@@ -90,6 +91,7 @@ interface SimState {
   setXraySeparation: (v: number) => void;
   setHttps: (v: boolean) => void;
   setTextSize: (v: TextSize) => void;
+  setDarkMode: (v: boolean) => void;
   setReducedMotion: (v: boolean) => void;
   setSidebarCollapsed: (v: boolean) => void;
   setMobilePanel: (v: boolean) => void;
@@ -125,6 +127,16 @@ function enterStepGuard(s: SimState, index: number, progress: number, playing: b
   };
 }
 
+const themeKey = 'network-unfolded:theme';
+
+function savedDarkMode() {
+  try {
+    return localStorage.getItem(themeKey) === 'dark';
+  } catch {
+    return false;
+  }
+}
+
 export const useSim = create<SimState>()((set, get) => {
   const flat0 = flatten(SCENARIOS.tor);
   return {
@@ -148,6 +160,7 @@ export const useSim = create<SimState>()((set, get) => {
     xraySeparation: 0.35,
     https: true,
     textSize: 'normal',
+    darkMode: savedDarkMode(),
     reducedMotion: false,
     sidebarCollapsed: false,
     mobilePanel: false,
@@ -285,6 +298,14 @@ export const useSim = create<SimState>()((set, get) => {
     setXraySeparation: (v) => set({ xraySeparation: v }),
     setHttps: (v) => set({ https: v }),
     setTextSize: (v) => set({ textSize: v }),
+    setDarkMode: (darkMode) => {
+      set({ darkMode });
+      try {
+        localStorage.setItem(themeKey, darkMode ? 'dark' : 'light');
+      } catch {
+        // The toggle still works when browser storage is unavailable.
+      }
+    },
     setReducedMotion: (v) => set({ reducedMotion: v }),
     setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
     setMobilePanel: (v) => set({ mobilePanel: v }),

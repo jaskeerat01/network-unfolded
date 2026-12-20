@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Columns2, FlaskConical, Maximize, Network, Settings2, X } from 'lucide-react';
 import { useSim } from '../store';
 import { PROTOCOL_ORDER, SCENARIOS } from '../data';
-import { protocolPastel } from '../theme';
+import { currentTheme } from '../theme';
 import { toggleFullscreen, cx } from '../utils';
 import type { Difficulty, ModeId, Quality } from '../types';
 
@@ -44,13 +44,15 @@ function ToggleRow({ label, hint, on, onToggle }: { label: string; hint?: string
         {hint && <span className="block text-[11px] text-ink3">{hint}</span>}
       </span>
       <span className={cx('relative h-5 w-9 shrink-0 rounded-full border border-ink transition-colors', on ? 'bg-ok-soft' : 'bg-panel2')}>
-        <span className={cx('absolute top-0.5 h-3.5 w-3.5 rounded-full border border-ink bg-panel transition-all', on ? 'left-[18px] bg-ok' : 'left-0.5')} />
+        <span className={cx('absolute top-0.5 h-3.5 w-3.5 rounded-full border border-ink transition-all', on ? 'left-[18px] bg-ok' : 'left-0.5 bg-panel')} />
       </span>
     </button>
   );
 }
 
 function SettingsMenu({ onClose }: { onClose: () => void }) {
+  const darkMode = useSim((s) => s.darkMode);
+  const setDarkMode = useSim((s) => s.setDarkMode);
   const difficulty = useSim((s) => s.difficulty);
   const setDifficulty = useSim((s) => s.setDifficulty);
   const quality = useSim((s) => s.quality);
@@ -65,13 +67,16 @@ function SettingsMenu({ onClose }: { onClose: () => void }) {
   const setHideInactive = useSim((s) => s.setHideInactive);
 
   return (
-    <div className="ink-pill absolute right-3 top-[54px] z-50 w-[300px] rounded-xl bg-panel p-3" role="dialog" aria-label="Settings">
+    <div className="ink-pill absolute right-3 top-[54px] z-50 max-h-[calc(100dvh-66px)] w-[min(300px,calc(100vw-24px))] overflow-y-auto rounded-xl bg-panel p-3" role="dialog" aria-label="Settings">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-sm font-semibold text-ink">Settings</span>
         <button onClick={onClose} className="rounded-md p-1 text-ink2 hover:bg-panel2 hover:text-ink" aria-label="Close settings"><X size={15} /></button>
       </div>
 
       <div className="space-y-3">
+        <div className="border-b border-line pb-2">
+          <ToggleRow label="Dark mode" on={darkMode} onToggle={() => setDarkMode(!darkMode)} />
+        </div>
         <div>
           <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink3">Explanation level</div>
           <Segmented<Difficulty>
@@ -143,7 +148,8 @@ export default function TopBar() {
     return () => document.removeEventListener('mousedown', onDown);
   }, [settingsOpen]);
 
-  const soft = protocolPastel(protocol);
+  const theme = useSim(currentTheme);
+  const soft = theme.pastel[protocol];
 
   return (
     <header ref={barRef} className="relative z-40 flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-line bg-bg2 px-2.5 sm:gap-3 sm:px-3.5">
@@ -161,7 +167,7 @@ export default function TopBar() {
         {PROTOCOL_ORDER.map((p) => {
           const sc = SCENARIOS[p];
           const active = protocol === p;
-          const pSoft = protocolPastel(p);
+          const pSoft = theme.pastel[p];
           return (
             <button
               key={p}
@@ -173,7 +179,7 @@ export default function TopBar() {
               )}
               style={active ? { background: pSoft } : undefined}
             >
-              <span className="h-2 w-2 shrink-0 rounded-full border border-ink/60" style={{ background: active ? sc.accent : pSoft }} />
+              <span className="h-2 w-2 shrink-0 rounded-full border border-ink/60" style={{ background: active ? theme.protocol[p] : pSoft }} />
               {sc.name}
               <span className={cx('hidden font-normal min-[1560px]:inline', active ? 'text-ink/75' : 'text-ink3')}>{sc.tagline}</span>
             </button>

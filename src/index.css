@@ -30,6 +30,42 @@
   color-scheme: light;
   --accent: var(--color-tor);
   --accent-soft: var(--color-tor-soft);
+  --label-bg: #fffdf9;
+  --scroll-thumb: #c4b8a6;
+  --slider-track: #d2c5b2;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #171b22;
+  --color-bg2: #20242b;
+  --color-panel: #292e36;
+  --color-panel2: #353c47;
+  --color-line: #404752;
+  --color-line2: #a4acb8;
+  --color-ink: #f6f1e9;
+  --color-ink2: #d4d9df;
+  --color-ink3: #adb5c1;
+  --color-tor: #ffad72;
+  --color-tor-soft: #583823;
+  --color-i2p: #89bfff;
+  --color-i2p-soft: #233f60;
+  --color-free: #7bd9a4;
+  --color-free-soft: #1c4936;
+  --color-live: #83dce0;
+  --color-live-soft: #20454d;
+  --color-ok: #82dca2;
+  --color-ok-soft: #204732;
+  --color-warn: #f2c073;
+  --color-bad: #ff928e;
+  --label-bg: var(--color-panel);
+  --scroll-thumb: #616c7b;
+  --slider-track: #555f6c;
+}
+
+:root[data-theme="dark"] :is(.ink-pill, .nl-name, .nl-packet) {
+  border-color: var(--color-line2);
+  box-shadow: 0 2px 0 rgb(0 0 0 / 55%);
 }
 
 html,
@@ -54,14 +90,14 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #c4b8a6 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #c4b8a6;
+  background: var(--scroll-thumb);
   border-radius: 4px;
 }
 *::-webkit-scrollbar-track {
@@ -85,7 +121,7 @@ body {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--color-ink);
-  background: #fffdf9;
+  background: var(--label-bg);
   border: 1.5px solid #1f1d19;
   padding: 2px 8px;
   border-radius: 999px;
@@ -108,7 +144,7 @@ body {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--color-ink);
-  background: #fffdf9;
+  background: var(--label-bg);
   border: 1.5px solid #1f1d19;
   padding: 2px 9px;
   border-radius: 999px;
@@ -120,6 +156,9 @@ body {
 .node-label.is-dim .nl-name {
   opacity: 0.42;
   box-shadow: none;
+}
+:root[data-theme="dark"] .node-label.is-dim:not(.is-unknown) .nl-name {
+  opacity: 0.7;
 }
 .node-label.is-unknown .nl-name {
   opacity: 0.48;
@@ -149,7 +188,7 @@ input[type="range"] {
   appearance: none;
   height: 4px;
   border-radius: 999px;
-  background: #d2c5b2;
+  background: var(--slider-track);
   outline: none;
   cursor: pointer;
 }

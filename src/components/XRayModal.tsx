@@ -1,9 +1,10 @@
 import { Canvas } from '@react-three/fiber';
-import { Edges, Html, OrbitControls, RoundedBox } from '@react-three/drei';
+import { Edges, OrbitControls, RoundedBox } from '@react-three/drei';
 import { Lock, X } from 'lucide-react';
 import { useSim } from '../store';
+import CanvasLabel from './CanvasLabel';
 import { SCENARIOS } from '../data';
-import { protocolPastel, THEME } from '../theme';
+import { currentTheme, THEME } from '../theme';
 import { cx } from '../utils';
 
 function ExplodedPacket() {
@@ -14,7 +15,7 @@ function ExplodedPacket() {
   const https = useSim((s) => s.https);
   const reduced = useSim((s) => s.reducedMotion);
 
-  const soft = protocolPastel(protocol);
+  const soft = THEME.pastel[protocol];
   const total = Math.max(1, step?.layersTotal ?? 1);
   const left = Math.max(0, Math.min(total, step?.layersLeft ?? total));
   const removed = total - left;
@@ -28,18 +29,18 @@ function ExplodedPacket() {
           <meshStandardMaterial color={soft} transparent opacity={0.45} roughness={0.65} depthWrite={false} />
           <Edges threshold={26} color={THEME.scene.outline} lineWidth={1.3} />
         </RoundedBox>
-        <Html position={[-spacing, 1.1, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+        <CanvasLabel position={[-spacing, 1.1, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
           <div className="node-label"><span className="nl-packet">Garlic wrapper</span></div>
-        </Html>
+        </CanvasLabel>
         {[0, 1, 2].map((i) => (
           <group key={i} position={[(i - 1) * (0.4 + separation * 0.9), (i % 2 === 0 ? 0.2 : -0.25), (i - 1) * 0.15]}>
             <RoundedBox args={[0.62, 0.62, 0.62]} radius={0.08} smoothness={2} rotation={[i * 0.3, i * 0.4, 0]}>
               <meshStandardMaterial color={THEME.pastel.i2p} roughness={0.65} />
               <Edges threshold={26} color={THEME.scene.outline} lineWidth={1.3} />
             </RoundedBox>
-            <Html position={[0, 0.58, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+            <CanvasLabel position={[0, 0.58, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
               <div className="node-label"><span className="nl-packet" style={{ fontSize: 10 }}>{['Chat clove', 'Delivery tag', 'Ack request'][i]}</span></div>
-            </Html>
+            </CanvasLabel>
           </group>
         ))}
       </group>
@@ -55,14 +56,14 @@ function ExplodedPacket() {
               <meshStandardMaterial color={THEME.pastel.freenet} roughness={0.68} />
               <Edges threshold={26} color={THEME.scene.outline} lineWidth={1.3} />
             </RoundedBox>
-            <Html position={[0, 0.78, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+            <CanvasLabel position={[0, 0.78, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
               <div className="node-label"><span className="nl-packet" style={{ fontSize: 10 }}>Block {i + 1}</span></div>
-            </Html>
+            </CanvasLabel>
           </group>
         ))}
-        <Html position={[0, -1.05, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+        <CanvasLabel position={[0, -1.05, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
           <div className="node-label"><span className="nl-packet" style={{ fontSize: 10 }}>CHK content key verifies each block</span></div>
-        </Html>
+        </CanvasLabel>
       </group>
     );
   }
@@ -81,9 +82,9 @@ function ExplodedPacket() {
               <meshStandardMaterial color={gone ? THEME.pastel.stone : soft} transparent opacity={gone ? 0.24 : 0.62} roughness={0.65} depthWrite={false} />
               <Edges threshold={26} color={THEME.scene.outline} lineWidth={gone ? 0.8 : 1.3} />
             </RoundedBox>
-            <Html position={[0, size / 2 + 0.4 + (i % 2) * 0.5, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+            <CanvasLabel position={[0, size / 2 + 0.4 + (i % 2) * 0.5, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
               <div className={`node-label ${gone ? 'is-dim' : ''}`}><span className="nl-packet" style={{ fontSize: 10 }}>{name}{gone ? ' · removed' : ''}</span></div>
-            </Html>
+            </CanvasLabel>
           </group>
         );
       })}
@@ -92,15 +93,16 @@ function ExplodedPacket() {
           <meshStandardMaterial color={THEME.semantic.liveTint} roughness={0.6} />
           <Edges threshold={26} color={THEME.scene.outline} lineWidth={1.35} />
         </RoundedBox>
-        <Html position={[0, 0.68, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
+        <CanvasLabel position={[0, 0.68, 0]} center distanceFactor={8} style={{ pointerEvents: 'none' }}>
           <div className="node-label"><span className="nl-packet" style={{ fontSize: 10 }}>{step?.httpsNote ? (https ? 'HTTPS stream inside' : 'Plain HTTP inside') : 'Application data'}</span></div>
-        </Html>
+        </CanvasLabel>
       </group>
     </group>
   );
 }
 
 export default function XRayModal() {
+  const theme = useSim(currentTheme);
   const open = useSim((s) => s.xrayOpen);
   const setOpen = useSim((s) => s.setXrayOpen);
   const separation = useSim((s) => s.xraySeparation);
@@ -133,7 +135,7 @@ export default function XRayModal() {
         <div className="grid min-h-0 flex-1 md:grid-cols-[1.35fr_1fr]">
           <div className="relative h-[300px] border-b border-line bg-bg md:h-auto md:min-h-[360px] md:border-b-0 md:border-r">
             <Canvas dpr={[1, 1.75]} camera={{ position: [0, 1.9, 8.2], fov: 42 }} gl={{ antialias: true }}>
-              <color attach="background" args={[THEME.scene.stage]} />
+              <color attach="background" args={[theme.scene.stage]} />
               <hemisphereLight args={[THEME.scene.hemiSky, THEME.scene.hemiGround, 1.15]} />
               <directionalLight position={[4, 6, 4]} intensity={1.0} color={THEME.scene.keyLight} />
               <directionalLight position={[-4, 2, -4]} intensity={0.35} color={THEME.scene.rimLight} />

@@ -2,11 +2,12 @@ import { BookOpen, Check, ChevronLeft, ChevronRight, FlaskConical, Columns2 } fr
 import { useSim } from '../store';
 import { chapterRange } from '../engine';
 import { REFS, SCENARIOS } from '../data';
-import { protocolPastel } from '../theme';
+import { currentTheme } from '../theme';
 import { cx } from '../utils';
 
 export default function Sidebar() {
   const protocol = useSim((s) => s.protocol);
+  const theme = useSim(currentTheme);
   const scenario = SCENARIOS[protocol];
   const flat = useSim((s) => s.flat);
   const stepIndex = useSim((s) => s.stepIndex);
@@ -55,7 +56,7 @@ export default function Sidebar() {
               const isCurrent = ch.id === currentChapterId;
               const isDone = range.end < stepIndex;
               const isStarted = range.start <= stepIndex && range.end >= stepIndex;
-              const soft = protocolPastel(protocol);
+              const soft = theme.pastel[protocol];
               return (
                 <div key={ch.id}>
                   <button
@@ -88,7 +89,7 @@ export default function Sidebar() {
                               'block w-full rounded px-1.5 py-1 text-left text-[11.5px] leading-snug transition-colors',
                               active ? 'font-semibold text-ink' : seen ? 'text-ink2 hover:text-ink' : 'text-ink3 hover:text-ink2',
                             )}
-                            style={active ? { color: scenario.accent } : undefined}
+                            style={active ? { color: theme.protocol[protocol] } : undefined}
                           >
                             {st.title}
                           </button>
@@ -107,7 +108,7 @@ export default function Sidebar() {
               <span className="font-mono">{stepIndex + 1} / {flat.length}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full border border-ink/25 bg-panel">
-              <div className="h-full rounded-full transition-all duration-300" style={{ width: `${progressPct}%`, background: scenario.accent }} />
+              <div className="h-full rounded-full transition-all duration-300" style={{ width: `${progressPct}%`, background: theme.protocol[protocol] }} />
             </div>
             {difficulty === 'advanced' && (
               <div className="mt-3">
@@ -130,7 +131,7 @@ export default function Sidebar() {
       {mode === 'sandbox' && (
         <div className="flex-1 overflow-y-auto px-3.5 pb-3">
           <div className="flex items-center gap-2 rounded-lg border border-line bg-panel p-2.5 text-[12px] leading-snug text-ink2">
-            <FlaskConical size={15} className="shrink-0" style={{ color: scenario.accent }} />
+            <FlaskConical size={15} className="shrink-0" style={{ color: theme.protocol[protocol] }} />
             <span>Free-play topology for <b className="text-ink">{scenario.name}</b>. Controls live in the right panel — select any node here to move, disable or remove it.</span>
           </div>
           <div className="mt-3 text-[11px] font-medium uppercase tracking-wide text-ink3">Nodes</div>
@@ -144,7 +145,7 @@ export default function Sidebar() {
                   selectedNode === n.id ? 'bg-panel2 font-medium text-ink' : 'text-ink2 hover:bg-panel hover:text-ink',
                 )}
               >
-                <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: scenario.accent }} />
+                <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: theme.protocol[protocol] }} />
                 {n.label}
                 <span className="ml-1.5 font-mono text-[10px] text-ink3">{n.sub}</span>
               </button>
